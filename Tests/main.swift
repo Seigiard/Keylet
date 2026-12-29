@@ -155,3 +155,32 @@ func checkRestoration() throws {
 }
 try checkRestoration()
 print("Keyboard scenarios passed")
+
+func checkConfiguration() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("settings.json")
+    var config = Configuration(enabled: true, openAtLogin: false, settings: Preferences())
+    config.settings.left = "com.apple.keylayout.US"
+    config.settings.tap = 400
+    config.settings.doubleTap = 225
+    config.settings.navigation = false
+    try config.write(to: file)
+    let restored = try Configuration.read(from: file)
+    precondition(restored.enabled && !restored.openAtLogin)
+    precondition(restored.settings.left == "com.apple.keylayout.US")
+    precondition(restored.settings.tap == 400 && restored.settings.doubleTap == 225)
+    precondition(!restored.settings.navigation)
+    config.enabled = false
+    config.openAtLogin = true
+    try config.write(to: file)
+    let changed = try Configuration.read(from: file)
+    precondition(!changed.enabled && changed.openAtLogin)
+    config.settings.tap = -1
+    try config.write(to: file)
+    do {
+        _ = try Configuration.read(from: file)
+        fatalError("Negative intervals would trap during conversion to UInt64")
+    } catch is Failure {}
+}
+try checkConfiguration()

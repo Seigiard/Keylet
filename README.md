@@ -66,3 +66,12 @@ Mouse gestures and per-app rules for remote desktops are outside this version.
 
 `make test` exercises synthetic events and runs a read-only check of the settings view, layouts
 and keyboard services. It does not grant permissions, send events to other apps or remap hardware.
+
+## Share settings between Macs
+
+Keylet reads `~/.config/keylet/settings.json` on launch and writes changes from Settings to it.
+The first launch without a file imports earlier preferences and the current login item state.
+Quit Keylet before replacing the file. Reopen it to apply the new settings, including
+`enabled` and `openAtLogin`. A temporary failure to access the keyboard leaves the requested
+state intact. Approve permissions and login items separately on each Mac.
+Keyboard recovery snapshots stay in local macOS preferences.

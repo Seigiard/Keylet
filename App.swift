@@ -12,16 +12,44 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var message = ""
     var layouts: [Layout] { monitor.layouts }
     lazy var login = SMAppService.mainApp.status
-    var prefs = UserDefaults.standard.data(forKey: "settings")
-        .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences() {
-        didSet {
-            UserDefaults.standard.set(try? JSONEncoder().encode(prefs), forKey: "settings")
-            monitor.preferences = prefs
+    private var config: Configuration?
+    var prefs: Preferences {
+        get { config?.settings ?? Preferences() }
+        set {
+            config?.settings = newValue
+            save()
+            monitor.preferences = newValue
             refresh()
         }
     }
 
+    private func save() {
+        do { try config?.write() }
+        catch { message = error.localizedDescription; controls?.update() }
+    }
+
+    private func loadConfiguration() throws {
+        do {
+            config = try Configuration.read()
+        } catch CocoaError.fileReadNoSuchFile {
+            let defaults = UserDefaults.standard
+            let previous = defaults.data(forKey: "settings")
+                .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) }
+            config = Configuration(enabled: defaults.bool(forKey: "enabled"),
+                                   openAtLogin: login == .enabled || login == .requiresApproval,
+                                   settings: previous ?? Preferences())
+            try config?.write()
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        do { try loadConfiguration() }
+        catch {
+            message = "Cannot load ~/.config/keylet/settings.json. " + error.localizedDescription
+            updateMenu()
+            settings()
+            return
+        }
         monitor.failed = { [weak self] reason in self?.pause(reason) }
         monitor.preferences = prefs
         for number in [SIGTERM, SIGINT] {
@@ -38,7 +66,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             name: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String), object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
             name: NSWorkspace.didWakeNotification, object: nil)
-        if UserDefaults.standard.bool(forKey: "enabled") { toggle() }
+        if config?.enabled == true { start() }
+        if let desired = config?.openAtLogin, desired != (login == .enabled || login == .requiresApproval) {
+            do { try configureLogin(desired) }
+            catch { message = error.localizedDescription; settings() }
+        }
         updateMenu()
         if !active && !UserDefaults.standard.bool(forKey: "hasShownSettings") { settings() }
     }
@@ -67,13 +99,26 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func toggle() {
-        if active { pause(""); return }
+        guard config != nil else { settings(); return }
+        if active {
+            pause("")
+            config?.enabled = false
+            save()
+        } else {
+            start()
+            if active {
+                config?.enabled = true
+                save()
+            }
+        }
+    }
+
+    private func start() {
         message = ""
         do {
             loadLayouts()
             try monitor.start()
             active = true
-            UserDefaults.standard.set(true, forKey: "enabled")
             timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
             timer?.tolerance = 1
             updateMenu()
@@ -84,7 +129,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         timer?.invalidate()
         timer = nil
         active = false
-        UserDefaults.standard.set(false, forKey: "enabled")
         message = reason
         do { try monitor.stop() }
         catch { message = error.localizedDescription }
@@ -116,13 +160,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func quit() { NSApp.terminate(nil) }
 
+    private func configureLogin(_ enabled: Bool) throws {
+        defer { login = SMAppService.mainApp.status }
+        if enabled { try SMAppService.mainApp.register() }
+        else { try SMAppService.mainApp.unregister() }
+    }
+
     func setLogin(_ enabled: Bool) {
+        guard config != nil else { return }
         do {
-            if enabled { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
+            try configureLogin(enabled)
             message = ""
+            config?.openAtLogin = enabled
+            save()
         } catch { message = error.localizedDescription }
-        login = SMAppService.mainApp.status
         controls?.update()
     }
 
