@@ -12,7 +12,6 @@ struct Preferences: Codable {
     var hyper = true
     var navigation = true
     var capsToggle = true
-    var swap = true
 }
 
 struct Keyboard {

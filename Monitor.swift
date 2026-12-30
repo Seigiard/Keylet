@@ -7,7 +7,6 @@ final class Monitor {
     private var keyboard = Keyboard()
     private let devices = Devices()
     private let timing = OSLog(subsystem: "dev.seigiard.Keylet", category: .pointsOfInterest)
-    private var appliedSwap: Bool?
     var preferences = Preferences() {
         didSet {
             if oldValue.hyper != preferences.hyper || oldValue.navigation != preferences.navigation {
@@ -45,13 +44,9 @@ final class Monitor {
         try refresh()
     }
 
-    func refresh(layoutOnly: Bool = false) throws {
+    func refresh() throws {
         guard port != nil else { return }
-        let layout = preferences.swap ? Layout.current : ""
-        let swap = preferences.swap && layout == Preferences.cyrillic
-        if layoutOnly && appliedSwap == swap { return }
-        try devices.update(preferences, layout: layout)
-        appliedSwap = swap
+        try devices.update(preferences)
     }
 
     func stop() throws {
@@ -60,7 +55,6 @@ final class Monitor {
             CFMachPortInvalidate(port)
         }
         port = nil
-        appliedSwap = nil
         resetKeys()
         try devices.restore()
     }
@@ -78,7 +72,6 @@ final class Monitor {
                       TISSelectInputSource(target.source) == noErr else {
                     throw Failure("Layout unavailable. Choose another keyboard layout.")
                 }
-                try refresh(layoutOnly: true)
             case .toggleCaps:
                 try devices.toggleCaps()
             }

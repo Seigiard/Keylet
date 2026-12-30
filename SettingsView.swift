@@ -10,7 +10,7 @@ final class SettingsView: NSView {
     private let approval = NSButton()
     private let login = NSButton(checkboxWithTitle: "Open at login", target: nil, action: nil)
     private let sources: [WritableKeyPath<Preferences, String>] = [\.left, \.right, \.space]
-    private let switches: [WritableKeyPath<Preferences, Bool>] = [\.swap, \.hyper, \.navigation, \.capsToggle]
+    private let switches: [WritableKeyPath<Preferences, Bool>] = [\.hyper, \.navigation, \.capsToggle]
     private let delays: [WritableKeyPath<Preferences, Int>] = [\.tap, \.doubleTap]
     private var pickers = [NSPopUpButton]()
     private var checks = [NSButton]()
@@ -62,7 +62,6 @@ final class SettingsView: NSView {
             layouts.append(row(NSTextField(labelWithString: title), NSView(), picker))
         }
         layouts.append(row(NSTextField(labelWithString: "Tap timeout"), NSView(), delay("Tap timeout")))
-        layouts.append(row(checkbox("Swap § and ` for Seigiard Cyrillic"), NSView()))
         section("Keyboard layouts", layouts)
 
         let hyper = NSTextField(labelWithString: "⌃⇧⌘")
@@ -228,8 +227,11 @@ final class SettingsView: NSView {
         notice.textColor = app.message.isEmpty ? .secondaryLabelColor : .systemRed
         notice.isHidden = !needsAccess && app.message.isEmpty
         permissions.isHidden = !needsAccess
-        for button in checks { button.state = app.prefs[keyPath: switches[button.tag]] ? .on : .off }
-        checks[2].isEnabled = app.prefs.hyper
+        for button in checks {
+            let key = switches[button.tag]
+            button.state = app.prefs[keyPath: key] ? .on : .off
+            if key == \Preferences.navigation { button.isEnabled = app.prefs.hyper }
+        }
         guide.alphaValue = app.prefs.hyper && app.prefs.navigation ? 1 : 0.45
         for field in fields {
             if field.currentEditor() == nil { field.integerValue = app.prefs[keyPath: delays[field.tag]] }

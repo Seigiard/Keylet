@@ -131,18 +131,22 @@ func checkRestoration() throws {
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let original: Devices.Map = [["HIDKeyboardModifierMappingSrc": 0x700000004,
-                                  "HIDKeyboardModifierMappingDst": 0x700000005]]
+                                  "HIDKeyboardModifierMappingDst": 0x700000005],
+                                 ["HIDKeyboardModifierMappingSrc": 0x700000035,
+                                  "HIDKeyboardModifierMappingDst": 0x700000064],
+                                 ["HIDKeyboardModifierMappingSrc": 0x700000064,
+                                  "HIDKeyboardModifierMappingDst": 0x700000035]]
     var current = original
     let device = Devices.Device(id: 1, read: { current }, write: { current = $0; return true })
     var available = true
     let devices = Devices(defaults: defaults) { available ? [device] : nil }
-    try devices.update(Preferences(), layout: Preferences.english)
+    try devices.update(Preferences())
     expect(current, original + [["HIDKeyboardModifierMappingSrc": 0x700000039,
                                  "HIDKeyboardModifierMappingDst": 0x70000006d]])
     // #when
     available = false
     do {
-        try devices.update(Preferences(), layout: Preferences.english)
+        try devices.update(Preferences())
         fatalError("A failed keyboard scan must not look like a successful update")
     } catch is Failure {}
     let restarted = Devices(defaults: defaults) {
@@ -166,6 +170,12 @@ func checkConfiguration() throws {
     config.settings.doubleTap = 225
     config.settings.navigation = false
     try config.write(to: file)
+    var legacy = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+    var options = legacy["settings"] as! [String: Any]
+    precondition(options["swap"] == nil)
+    options["swap"] = true
+    legacy["settings"] = options
+    try JSONSerialization.data(withJSONObject: legacy).write(to: file)
     let restored = try Configuration.read(from: file)
     precondition(restored.enabled && !restored.openAtLogin)
     precondition(restored.settings.left == "com.apple.keylayout.US")

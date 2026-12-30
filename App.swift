@@ -60,8 +60,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             source.resume()
         }
         let notifications = DistributedNotificationCenter.default()
-        notifications.addObserver(self, selector: #selector(selectionChanged),
-            name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil)
         notifications.addObserver(self, selector: #selector(sourcesChanged),
             name: Notification.Name(kTISNotifyEnabledKeyboardInputSourcesChanged as String), object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
@@ -80,8 +78,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         sourcesChanged()
     }
 
-    @objc func selectionChanged() { refresh(layoutOnly: true) }
-
     @objc func sourcesChanged() {
         if active || window != nil { loadLayouts() }
         refresh()
@@ -92,9 +88,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controls?.updateLayouts()
     }
 
-    func refresh(layoutOnly: Bool = false) {
+    func refresh() {
         guard active else { return }
-        do { try monitor.refresh(layoutOnly: layoutOnly) }
+        do { try monitor.refresh() }
         catch { pause(error.localizedDescription) }
     }
 
