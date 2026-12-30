@@ -13,7 +13,7 @@ open /Applications/Keylet.app
 ```
 
 Quit Keylet before running `brew upgrade --cask seigiard/tap/keylet`.
-Release builds are ad hoc signed. Apple has not notarized them. If macOS blocks launch,
+Releases from 0.1.2 use a stable self-signed certificate. Apple has not notarized them. If macOS blocks launch,
 verify the source and use **Privacy & Security → Open Anyway** only if you trust the release.
 Updates may require you to grant keyboard permissions again.
 
@@ -76,13 +76,27 @@ Quit Keylet before replacing the file. Reopen it to apply the new settings, incl
 state intact. Approve permissions and login items separately on each Mac.
 Keyboard recovery snapshots stay in local macOS preferences.
 
-## Local release signing
+## Release signing
 
-To sign a universal archive with an existing code signing identity in your login keychain,
-run `make release RELEASE_IDENTITY="<certificate fingerprint>"`. Use the 40-character
-fingerprint shown by `security find-identity -p codesigning`. Keep using the same certificate
-and bundle identifier across updates. Compare `codesign -d -r- build/Keylet.app` between builds.
+GitHub Actions runs `make universal` without signing credentials. On the release Mac,
+install age and Homebrew OpenSSL 3 or later. Run `make release` to build and verify the
+signed archive. After pushing the release commit to main, use `make publish` to build,
+sign and publish that commit. Then run the tap's `update-keylet` script for that version.
 
-The default release uses an ad hoc signature. Switching identities may require new permissions.
-A self-signed certificate does not provide Apple notarization or Gatekeeper approval.
-Keep the private key on the signing Mac. Only distribute the signed archive and its checksum.
+The encrypted PEM bundle lives at `~/Library/Application Support/Keylet Signing/release.pem.age`.
+Each enrolled Mac decrypts it with its own `~/.config/chezmoi/key.txt`. Override the locations
+with KEYLET_SIGNING_KEY and AGE_IDENTITY. Signing imports the identity into a temporary keychain
+and deletes it on exit. The release fails if the signing certificate does not match the pinned
+fingerprint. Never commit the identity, the PEM bundle or the temporary keychain.
+
+Before retiring a Mac, generate an age identity on its replacement. On an enrolled Mac, re-encrypt
+the bundle for all retained public recipients and the new public recipient in a single pipeline.
+Write to a fresh file and keep the previous copy until the new Mac passes `make release`.
+
+```sh
+age -d -i "$HOME/.config/chezmoi/key.txt" "$HOME/Library/Application Support/Keylet Signing/release.pem.age" |
+  age -r "$RETAINED_RECIPIENT" -r "$NEW_RECIPIENT" -o next.pem.age
+```
+
+Transfer only the encrypted file to the replacement. If all enrolled identities are lost, the
+encrypted copies alone cannot restore the signing key.

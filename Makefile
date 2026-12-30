@@ -31,16 +31,25 @@ install: all
 	ditto $(APP) "$(HOME)/Applications/Keylet.app"
 	codesign --verify --strict "$(HOME)/Applications/Keylet.app"
 
-RELEASE_IDENTITY ?= -
-
-.PHONY: release
-release: test
+.PHONY: universal release publish
+universal: test
 	$(SWIFT) -O -whole-module-optimization $(SOURCES) -o build/native
 	xcrun swiftc -target $(if $(filter arm64,$(shell uname -m)),x86_64,arm64)-apple-macosx13.0 -warnings-as-errors -O -whole-module-optimization $(SOURCES) -o build/other
 	xcrun lipo -create build/native build/other -output $(BIN)
 	xcrun lipo $(BIN) -verify_arch arm64 x86_64
-	codesign --force --sign "$(RELEASE_IDENTITY)" $(APP)
+	codesign --force --sign - $(APP)
 	codesign --verify --strict --all-architectures $(APP)
 	$(BIN) --check
+
+release: universal
+	rm -f build/Keylet.zip build/Keylet.zip.sha256
+	./scripts/sign-release $(APP)
 	ditto -c -k --keepParent $(APP) build/Keylet.zip
 	cd build && shasum -a 256 Keylet.zip > Keylet.zip.sha256
+
+publish: release
+	test -z "$$(git status --porcelain)"
+	test "$$(git rev-parse HEAD)" = "$$(git ls-remote origin refs/heads/main | cut -f1)"
+	version=$$(plutil -extract CFBundleShortVersionString raw $(APP)/Contents/Info.plist); \
+	gh release create "v$$version" build/Keylet.zip build/Keylet.zip.sha256 \
+	    --target "$$(git rev-parse HEAD)" --title "Keylet $$version" --notes-file RELEASE.md

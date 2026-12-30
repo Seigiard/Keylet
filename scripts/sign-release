@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+app=${1:?Pass a Keylet.app bundle}
+fingerprint=4B1AEBA7B2AD71E30A26112072C2D922248AE3DD
+key="${KEYLET_SIGNING_KEY:-$HOME/Library/Application Support/Keylet Signing/release.pem.age}"
+identity="${AGE_IDENTITY:-$HOME/.config/chezmoi/key.txt}"
+work=$(mktemp -d)
+chain="$work/signing.keychain-db"
+cleanup() {
+    if [[ -f "$chain" ]]; then security delete-keychain "$chain"; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+password=$(openssl rand -hex 32)
+age -d -i "$identity" "$key" | KEYLET_PASS="$password" openssl pkcs12 -export -legacy \
+    -macalg sha1 -passout env:KEYLET_PASS -out "$work/signing.p12"
+chains=()
+while IFS= read -r entry; do
+    chains+=("$entry")
+done < <(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"$//')
+[[ ${#chains[@]} -gt 0 ]]
+security create-keychain -p "$password" "$chain"
+security list-keychains -d user -s "${chains[@]}" "$chain"
+security unlock-keychain -p "$password" "$chain"
+security import "$work/signing.p12" -k "$chain" -f pkcs12 -P "$password" -x -T /usr/bin/codesign
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$chain" >/dev/null
+codesign --force --keychain "$chain" --sign "$fingerprint" "$app"
+codesign --verify --strict --all-architectures \
+    -R="identifier \"dev.seigiard.Keylet\" and certificate leaf = H\"$fingerprint\"" "$app"
