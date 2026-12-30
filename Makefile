@@ -41,15 +41,24 @@ universal: test
 	codesign --verify --strict --all-architectures $(APP)
 	$(BIN) --check
 
+ARCHIVES = build/Keylet-arm64.zip build/Keylet-x86_64.zip
+
 release: universal
-	rm -f build/Keylet.zip build/Keylet.zip.sha256
 	./scripts/sign-release $(APP)
-	ditto -c -k --keepParent $(APP) build/Keylet.zip
-	cd build && shasum -a 256 Keylet.zip > Keylet.zip.sha256
+	set -e; for arch in arm64 x86_64; do \
+	    archive="build/Keylet-$$arch.zip"; \
+	    app="build/$$arch/Keylet.app"; \
+	    rm -rf "$$app" "$$archive" "$$archive.sha256"; \
+	    ditto --arch "$$arch" $(APP) "$$app"; \
+	    test "$$(xcrun lipo -archs "$$app/Contents/MacOS/Keylet")" = "$$arch"; \
+	    codesign --verify --strict "$$app"; \
+	    ditto -c -k --keepParent "$$app" "$$archive"; \
+	    (cd build && shasum -a 256 "Keylet-$$arch.zip" > "Keylet-$$arch.zip.sha256"); \
+	done
 
 publish: release
 	test -z "$$(git status --porcelain)"
 	test "$$(git rev-parse HEAD)" = "$$(git ls-remote origin refs/heads/main | cut -f1)"
 	version=$$(plutil -extract CFBundleShortVersionString raw $(APP)/Contents/Info.plist); \
-	gh release create "v$$version" build/Keylet.zip build/Keylet.zip.sha256 \
+	gh release create "v$$version" $(ARCHIVES) $(addsuffix .sha256,$(ARCHIVES)) \
 	    --target "$$(git rev-parse HEAD)" --title "Keylet $$version" --notes-file RELEASE.md

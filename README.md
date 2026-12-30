@@ -12,6 +12,9 @@ brew install --cask seigiard/tap/keylet
 open /Applications/Keylet.app
 ```
 
+Homebrew selects the correct archive for your Mac. For manual downloads, use
+`Keylet-arm64.zip` on Apple silicon or `Keylet-x86_64.zip` on Intel.
+
 Quit Keylet before running `brew upgrade --cask seigiard/tap/keylet`.
 Releases from 0.1.2 use a stable self-signed certificate. Apple has not notarized them. If macOS blocks launch,
 verify the source and use **Privacy & Security → Open Anyway** only if you trust the release.
@@ -87,7 +90,7 @@ Keyboard recovery snapshots stay in local macOS preferences.
 
 GitHub Actions runs `make universal` without signing credentials. On the release Mac,
 install age and Homebrew OpenSSL 3 or later. Run `make release` to build and verify the
-signed archive. After pushing the release commit to main, use `make publish` to build,
+signed Apple silicon and Intel archives. After pushing the release commit to main, use `make publish` to build,
 sign and publish that commit. Then run the tap's `update-keylet` script for that version.
 
 The encrypted PEM bundle lives at `~/Library/Application Support/Keylet Signing/release.pem.age`.
