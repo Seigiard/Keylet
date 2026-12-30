@@ -221,18 +221,19 @@ final class SettingsView: NSView {
         dot.contentTintColor = app.active ? .systemGreen : .secondaryLabelColor
         action.bezelColor = app.active ? nil : .controlAccentColor
         let needsAccess = !app.active && (!AXIsProcessTrusted() || !CGPreflightListenEventAccess())
-        notice.stringValue = app.message.isEmpty
+        let noticeText = app.message.isEmpty ? app.warning : app.message
+        notice.stringValue = noticeText.isEmpty
             ? "Allow Keylet in Accessibility and Input Monitoring before enabling shortcuts."
-            : app.message
+            : noticeText
         notice.textColor = app.message.isEmpty ? .secondaryLabelColor : .systemRed
-        notice.isHidden = !needsAccess && app.message.isEmpty
+        notice.isHidden = !needsAccess && noticeText.isEmpty
         permissions.isHidden = !needsAccess
         for button in checks {
             let key = switches[button.tag]
             button.state = app.prefs[keyPath: key] ? .on : .off
-            if key == \Preferences.navigation { button.isEnabled = app.prefs.hyper }
+            if key == \Preferences.navigation { button.isEnabled = app.prefs.hyper && !app.hyperConflict }
         }
-        guide.alphaValue = app.prefs.hyper && app.prefs.navigation ? 1 : 0.45
+        guide.alphaValue = !app.hyperConflict && app.prefs.hyper && app.prefs.navigation ? 1 : 0.45
         for field in fields {
             if field.currentEditor() == nil { field.integerValue = app.prefs[keyPath: delays[field.tag]] }
             field.isEnabled = field.tag == 0 || app.prefs.capsToggle

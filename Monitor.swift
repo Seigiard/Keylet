@@ -5,7 +5,11 @@ import os.signpost
 final class Monitor {
     private var port: CFMachPort?
     private var keyboard = Keyboard()
-    private let devices = Devices()
+    private let devices: Devices
+    var hyperConflict: Bool { devices.hyperConflict }
+
+    init(devices: Devices = Devices()) { self.devices = devices }
+
     private let timing = OSLog(subsystem: "dev.seigiard.Keylet", category: .pointsOfInterest)
     var preferences = Preferences() {
         didSet {
@@ -46,7 +50,18 @@ final class Monitor {
 
     func refresh() throws {
         guard port != nil else { return }
+        try refreshMappings()
+    }
+
+    func refreshMappings() throws {
         try devices.update(preferences)
+        if hyperConflict { keyboard.releaseHyper() }
+    }
+
+    func process(_ event: CGEvent) -> Keyboard.Action {
+        var effective = preferences
+        if hyperConflict { effective.hyper = false }
+        return keyboard.process(event, effective)
     }
 
     func stop() throws {
@@ -61,7 +76,7 @@ final class Monitor {
 
     private func handle(_ event: CGEvent) -> Bool {
         do {
-            switch keyboard.process(event, preferences) {
+            switch process(event) {
             case .consume: return true
             case .pass: break
             case .select(let id):
