@@ -5,6 +5,8 @@ let delegate = App()
 application.delegate = delegate
 application.setActivationPolicy(.accessory)
 if CommandLine.arguments.contains("--check") {
+    print("Accessibility", AXIsProcessTrusted())
+    print("Input Monitoring", CGPreflightListenEventAccess())
     delegate.loadLayouts()
     let view = SettingsView(app: delegate)
     print("Settings size", view.bounds.size)

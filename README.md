@@ -75,3 +75,14 @@ Quit Keylet before replacing the file. Reopen it to apply the new settings, incl
 `enabled` and `openAtLogin`. A temporary failure to access the keyboard leaves the requested
 state intact. Approve permissions and login items separately on each Mac.
 Keyboard recovery snapshots stay in local macOS preferences.
+
+## Local release signing
+
+To sign a universal archive with an existing code signing identity in your login keychain,
+run `make release RELEASE_IDENTITY="<certificate fingerprint>"`. Use the 40-character
+fingerprint shown by `security find-identity -p codesigning`. Keep using the same certificate
+and bundle identifier across updates. Compare `codesign -d -r- build/Keylet.app` between builds.
+
+The default release uses an ad hoc signature. Switching identities may require new permissions.
+A self-signed certificate does not provide Apple notarization or Gatekeeper approval.
+Keep the private key on the signing Mac. Only distribute the signed archive and its checksum.

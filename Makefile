@@ -31,13 +31,15 @@ install: all
 	ditto $(APP) "$(HOME)/Applications/Keylet.app"
 	codesign --verify --strict "$(HOME)/Applications/Keylet.app"
 
+RELEASE_IDENTITY ?= -
+
 .PHONY: release
 release: test
 	$(SWIFT) -O -whole-module-optimization $(SOURCES) -o build/native
 	xcrun swiftc -target $(if $(filter arm64,$(shell uname -m)),x86_64,arm64)-apple-macosx13.0 -warnings-as-errors -O -whole-module-optimization $(SOURCES) -o build/other
 	xcrun lipo -create build/native build/other -output $(BIN)
 	xcrun lipo $(BIN) -verify_arch arm64 x86_64
-	codesign --force --sign - $(APP)
+	codesign --force --sign "$(RELEASE_IDENTITY)" $(APP)
 	codesign --verify --strict --all-architectures $(APP)
 	$(BIN) --check
 	ditto -c -k --keepParent $(APP) build/Keylet.zip
