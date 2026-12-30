@@ -10,6 +10,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var signals = [DispatchSourceSignal]()
     var active = false
     var message = ""
+    var hyperConflict: Bool { active && monitor.hyperConflict }
+    var warning: String {
+        guard hyperConflict else { return "" }
+        return "Caps Lock or F18 is already mapped. Hyper and navigation are paused. Layout switching still works. Remove the conflicting mapping to resume automatically."
+    }
     var layouts: [Layout] { monitor.layouts }
     lazy var login = SMAppService.mainApp.status
     private var config: Configuration?
@@ -90,7 +95,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func refresh() {
         guard active else { return }
-        do { try monitor.refresh() }
+        let wasBlocked = hyperConflict
+        do {
+            try monitor.refresh()
+            if wasBlocked != hyperConflict { updateMenu() }
+        }
         catch { pause(error.localizedDescription) }
     }
 
@@ -138,18 +147,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func updateMenu() {
         if item == nil { item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
-        item?.button?.image = NSImage(systemSymbolName: active ? "keyboard.fill" : "keyboard",
+        let symbol = hyperConflict ? "exclamationmark.triangle" : (active ? "keyboard.fill" : "keyboard")
+        item?.button?.image = NSImage(systemSymbolName: symbol,
                                      accessibilityDescription: "Keylet")
         item?.button?.image?.isTemplate = true
-        item?.button?.toolTip = active ? "Keylet" : "Keylet paused"
+        item?.button?.toolTip = hyperConflict ? warning : (active ? "Keylet" : "Keylet paused")
         if item?.menu == nil {
             let menu = NSMenu()
             menu.addItem(withTitle: "", action: #selector(toggle), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Hyper paused — Caps Lock or F18 is mapped", action: nil, keyEquivalent: "")
             menu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "Quit Keylet", action: #selector(quit), keyEquivalent: "q").target = self
             item?.menu = menu
         }
+        item?.menu?.item(at: 1)?.isHidden = !hyperConflict
         item?.menu?.item(at: 0)?.title = active ? "Pause Keylet" : "Enable Keylet"
         controls?.update()
     }

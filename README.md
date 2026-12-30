@@ -61,6 +61,13 @@ An empty or invalid entry restores the previous value.
 
 The selected macOS keyboard layout controls the grave and section keys.
 Hyper reserves F18. Keylet temporarily maps Caps Lock to F18 to receive both press and release.
+If any keyboard already maps Caps Lock or F18, a warning triangle appears in the menu bar.
+Keylet pauses Hyper and its navigation shortcuts on all keyboards because macOS does not tell
+the event tap which keyboard sent F18. Layout switching and double-tapping right Shift still work.
+Keylet leaves other mappings alone, even an identical Caps Lock → F18 mapping unless it matches
+Keylet’s saved state. With Hyper enabled, Keylet checks every five seconds and resumes automatically
+once the conflict clears.
+
 It modifies keyboard events in the signed-in session. Secure input can prevent interception.
 Mouse gestures and per-app rules for remote desktops are outside this version.
 

@@ -31,6 +31,8 @@ struct Keyboard {
         case pass, consume, select(String), toggleCaps
     }
 
+    mutating func releaseHyper() { layer = false }
+
     mutating func process(_ event: CGEvent, _ prefs: Preferences) -> Action {
         if !prefs.hyper && layer { self = Keyboard() }
         let code = Int(event.getIntegerValueField(.keyboardEventKeycode))

@@ -194,3 +194,94 @@ func checkConfiguration() throws {
     } catch is Failure {}
 }
 try checkConfiguration()
+
+func checkHyperConflicts() throws {
+    let suite = "KeyletConflictTests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let src = "HIDKeyboardModifierMappingSrc"
+    let dst = "HIDKeyboardModifierMappingDst"
+    let caps: UInt64 = 0x700000039
+    let f18: UInt64 = 0x70000006d
+    let hyper = [src: caps, dst: f18]
+    let other: Devices.Map = [[src: 4, dst: 5]]
+    var current = other
+    var second: Devices.Map = []
+    var writes = 0
+    let first = Devices.Device(id: 1, read: { current }, write: { current = $0; writes += 1; return true })
+    let extra = Devices.Device(id: 2, read: { second }, write: { second = $0; return true })
+    func makeMonitor() -> Monitor {
+        let monitor = Monitor(devices: Devices(defaults: defaults) { [first, extra] })
+        monitor.preferences.left = "English"
+        monitor.preferences.right = "Cyrillic"
+        return monitor
+    }
+    var monitor = makeMonitor()
+    @discardableResult
+    func stroke(_ code: Int, _ type: CGEventType, _ flags: CGEventFlags = []) -> Stroke {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: type == .keyDown)!
+        event.type = type
+        event.flags = flags
+        let action = monitor.process(event)
+        return Stroke(Int(event.getIntegerValueField(.keyboardEventKeycode)), event.flags, action)
+    }
+    for mapping in [hyper, [src: caps, dst: 6], [src: 7, dst: f18], [src: f18, dst: 8]] {
+        current = other + [mapping]
+        try monitor.refreshMappings()
+        expect(monitor.hyperConflict, true)
+        expect(current, other + [mapping])
+        expect(writes, 0)
+        expect(second, [])
+        expect(stroke(kVK_F18, .keyDown), Stroke(kVK_F18))
+        expect(stroke(kVK_ANSI_H, .keyDown), Stroke(kVK_ANSI_H))
+        stroke(kVK_F18, .keyUp)
+        for (code, layout) in [(kVK_Command, "English"), (kVK_RightCommand, "Cyrillic")] {
+            stroke(code, .flagsChanged, .maskCommand)
+            expect(stroke(code, .flagsChanged), Stroke(code, [], .select(layout)))
+        }
+    }
+
+    current = other
+    try monitor.refreshMappings()
+    expect(monitor.hyperConflict, false)
+    expect(current, other + [hyper])
+    expect(second, [hyper])
+    monitor = makeMonitor()
+    try monitor.refreshMappings()
+    expect(monitor.hyperConflict, false)
+    expect(writes, 1)
+    expect(stroke(kVK_F18, .keyDown), Stroke(kVK_F18, [], .consume))
+    expect(stroke(kVK_ANSI_A, .keyDown), Stroke(kVK_ANSI_A, [.maskCommand, .maskShift, .maskControl]))
+
+    let leftArrow = Stroke(kVK_LeftArrow, [.maskNumericPad, .maskSecondaryFn])
+    expect(stroke(kVK_ANSI_H, .keyDown), leftArrow)
+    let foreign = other + [[src: caps, dst: 9]]
+    current = foreign
+    try monitor.refreshMappings()
+    expect(monitor.hyperConflict, true)
+    expect(writes, 1)
+    expect(second, [])
+    expect(stroke(kVK_ANSI_H, .keyUp), leftArrow)
+    expect(stroke(kVK_ANSI_H, .keyDown), Stroke(kVK_ANSI_H))
+    stroke(kVK_Command, .flagsChanged, .maskCommand)
+    current = other
+    try monitor.refreshMappings()
+    expect(stroke(kVK_Command, .flagsChanged), Stroke(kVK_Command, [], .select("English")))
+    expect(stroke(kVK_F18, .keyDown), Stroke(kVK_F18, [], .consume))
+    expect(stroke(kVK_ANSI_H, .keyDown), leftArrow)
+    current = foreign
+    try monitor.stop()
+    expect(current, foreign)
+    monitor.preferences.hyper = false
+    current = other
+    try monitor.refreshMappings()
+    expect(current, other)
+    monitor.preferences.hyper = true
+    try monitor.refreshMappings()
+    expect(current, other + [hyper])
+    try monitor.stop()
+    expect(current, other)
+    expect(second, [])
+}
+try checkHyperConflicts()
+print("Hyper conflict scenarios passed")

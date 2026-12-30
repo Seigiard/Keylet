@@ -101,44 +101,51 @@ final class Devices {
         }
     }
 
+    private(set) var hyperConflict = false
+
     func update(_ prefs: Preferences?) throws {
         guard let keyboards = enumerate() else { throw Failure("Cannot read the keyboard list.") }
         var failure: Error?
-        var connected = Set<UInt64>()
+        var mappings: [(device: Device, current: Map, original: Map)] = []
+        let connected = Set(keyboards.map(\.id))
+        for id in saved.keys where !connected.contains(id) { remember(nil, for: id) }
+
         for device in keyboards {
-            connected.insert(device.id)
             do {
-                try configure(device, prefs: prefs)
+                let current = try device.read()
+                if let previous = saved[device.id], current != previous.applied {
+                    remember(nil, for: device.id)
+                }
+                mappings.append((device, current, saved[device.id]?.original ?? current))
             } catch { failure = error }
         }
-        for id in saved.keys where !connected.contains(id) { remember(nil, for: id) }
-        if let failure { throw failure }
-    }
 
-    private func configure(_ device: Device, prefs: Preferences?) throws {
-        let id = device.id
-        let current = try device.read()
-        if let previous = saved[id], current == previous.original {
-            remember(nil, for: id)
-        } else if let previous = saved[id], current != previous.applied {
-            remember(nil, for: id)
-            if prefs != nil { throw Failure("Another app changed the keyboard mapping. Pause it and retry.") }
-            return
-        }
-        let original = saved[id]?.original ?? current
-        var target = original
-        if prefs?.hyper == true {
-            guard !target.contains(where: { $0[src] == caps || $0[dst] == f18 }) else {
-                throw Failure("Caps Lock or F18 is already remapped. Disable Hyper or remove the conflict.")
-            }
-            target.append([src: caps, dst: f18])
-        }
-        if target != current {
-            guard device.write(target) else {
-                throw Failure("macOS denied keyboard mapping. Check Input Monitoring and Accessibility.")
+        // The event tap cannot tell which keyboard sent F18.
+        let requested = prefs?.hyper == true
+        hyperConflict = requested && mappings.contains { mapping in
+            mapping.original.contains { entry in
+                entry[src] == caps || entry[src] == f18 || entry[dst] == caps || entry[dst] == f18
             }
         }
-        remember(target == original ? nil : Snapshot(original: original, applied: target), for: id)
+        let applyHyper = requested && !hyperConflict && failure == nil
+        for (device, current, original) in mappings {
+            var target = original
+            if applyHyper { target.append([src: caps, dst: f18]) }
+            do {
+                if target != current {
+                    guard try device.read() == current else {
+                        remember(nil, for: device.id)
+                        if requested { hyperConflict = true }
+                        continue
+                    }
+                    guard device.write(target) else {
+                        throw Failure("macOS denied keyboard mapping. Check Input Monitoring and Accessibility.")
+                    }
+                }
+                remember(target == original ? nil : Snapshot(original: original, applied: target), for: device.id)
+            } catch { failure = error }
+        }
+        if let failure { throw failure }
     }
 
     func toggleCaps() throws {

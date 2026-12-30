@@ -22,7 +22,7 @@ $(BIN): $(SOURCES) Info.plist Makefile build/Keylet.icns
 	codesign --force --sign - $(APP)
 
 test: all
-	$(SWIFT) Configuration.swift Keyboard.swift Devices.swift Tests/main.swift -o build/check
+	$(SWIFT) Configuration.swift Keyboard.swift Devices.swift Monitor.swift Tests/main.swift -o build/check
 	build/check
 	$(BIN) --check
 
