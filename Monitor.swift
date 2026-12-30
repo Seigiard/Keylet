@@ -10,9 +10,18 @@ final class Monitor {
 
     init(devices: Devices = Devices()) { self.devices = devices }
 
+    private var recovery: (previous: String, target: String, deadline: TimeInterval)?
+    var currentLayout: () -> String = { Layout.current }
+    var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var selectLayout: (String, [Layout]) -> Bool = { id, layouts in
+        guard let target = layouts.first(where: { $0.id == id }) else { return false }
+        return TISSelectInputSource(target.source) == noErr
+    }
+
     private let timing = OSLog(subsystem: "dev.seigiard.Keylet", category: .pointsOfInterest)
     var preferences = Preferences() {
         didSet {
+            recovery = nil
             if oldValue.hyper != preferences.hyper || oldValue.navigation != preferences.navigation {
                 resetKeys()
             }
@@ -22,7 +31,10 @@ final class Monitor {
     var layouts: [Layout] = []
     var failed: (String) -> Void = { _ in }
 
-    func resetKeys() { keyboard = Keyboard() }
+    func resetKeys() {
+        keyboard = Keyboard()
+        recovery = nil
+    }
 
     func start() throws {
         guard port == nil else { return }
@@ -74,7 +86,25 @@ final class Monitor {
         try devices.restore()
     }
 
-    private func handle(_ event: CGEvent) -> Bool {
+    @objc func layoutChanged(_ notification: Notification) {
+        guard let request = recovery else { return }
+        guard now() < request.deadline else { recovery = nil; return }
+        let current = currentLayout()
+        if current == request.target { return }
+        recovery = nil
+        if current == request.previous { _ = selectLayout(request.target, layouts) }
+    }
+
+    func handle(_ event: CGEvent) -> Bool {
+        if recovery != nil {
+            switch event.type {
+            case .keyUp: break
+            case .flagsChanged where !event.flags.contains(.maskCommand) &&
+                [kVK_Command, kVK_RightCommand].contains(Int(event.getIntegerValueField(.keyboardEventKeycode))):
+                break
+            default: recovery = nil
+            }
+        }
         do {
             switch process(event) {
             case .consume: return true
@@ -83,9 +113,13 @@ final class Monitor {
                 let span = OSSignpostID(log: timing)
                 os_signpost(.begin, log: timing, name: "Select layout", signpostID: span)
                 defer { os_signpost(.end, log: timing, name: "Select layout", signpostID: span) }
-                guard let target = layouts.first(where: { $0.id == id }),
-                      TISSelectInputSource(target.source) == noErr else {
+                let fromSpace = event.type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Space)
+                let previous = fromSpace ? currentLayout() : nil
+                guard selectLayout(id, layouts) else {
                     throw Failure("Layout unavailable. Choose another keyboard layout.")
+                }
+                if let previous, !previous.isEmpty, previous != id {
+                    recovery = (previous, id, now() + 0.25)
                 }
             case .toggleCaps:
                 try devices.toggleCaps()

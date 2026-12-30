@@ -285,3 +285,71 @@ func checkHyperConflicts() throws {
 }
 try checkHyperConflicts()
 print("Hyper conflict scenarios passed")
+
+func checkSearchLayout() {
+    let monitor = Monitor()
+    monitor.preferences.space = "English"
+    monitor.preferences.right = "Cyrillic"
+    var layout = "Cyrillic"
+    var time = 10.0
+    var selections = [String]()
+    monitor.currentLayout = { layout }
+    monitor.now = { time }
+    monitor.selectLayout = { id, _ in selections.append(id); layout = id; return true }
+    func key(_ code: Int, _ type: CGEventType, _ flags: CGEventFlags = []) {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: type == .keyDown)!
+        event.type = type
+        event.flags = flags
+        expect(monitor.handle(event), false)
+    }
+    let change = Notification(name: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String))
+    func summon() {
+        layout = "Cyrillic"
+        key(kVK_Command, .flagsChanged, .maskCommand)
+        key(kVK_Space, .keyDown, .maskCommand)
+        key(kVK_Space, .keyUp, .maskCommand)
+        key(kVK_Command, .flagsChanged)
+        monitor.layoutChanged(change)
+        expect(layout, "English")
+    }
+    summon()
+    expect(selections, ["English"])
+    time += 0.08
+    layout = "Cyrillic"
+    monitor.layoutChanged(change)
+    expect(layout, "English")
+    layout = "Cyrillic"
+    monitor.layoutChanged(change)
+    expect(selections, ["English", "English"])
+
+    summon()
+    key(kVK_RightCommand, .flagsChanged, .maskCommand)
+    key(kVK_RightCommand, .flagsChanged)
+    monitor.layoutChanged(change)
+    expect(layout, "Cyrillic")
+
+    summon()
+    time += 1
+    layout = "Cyrillic"
+    monitor.layoutChanged(change)
+    expect(layout, "Cyrillic")
+
+    summon()
+    layout = "Other"
+    monitor.layoutChanged(change)
+    expect(layout, "Other")
+
+    summon()
+    key(kVK_ANSI_F, .keyDown)
+    layout = "Cyrillic"
+    monitor.layoutChanged(change)
+    expect(layout, "Cyrillic")
+
+    summon()
+    monitor.resetKeys()
+    layout = "Cyrillic"
+    monitor.layoutChanged(change)
+    expect(layout, "Cyrillic")
+}
+checkSearchLayout()
+print("Command-Space recovery scenarios passed")
