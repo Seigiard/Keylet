@@ -139,7 +139,7 @@ func checkRestoration() throws {
     var current = original
     let device = Devices.Device(id: 1, read: { current }, write: { current = $0; return true })
     var available = true
-    let devices = Devices(defaults: defaults) { available ? [device] : nil }
+    let devices = Devices(defaults: defaults) { { available ? [device] : nil } }
     try devices.update(Preferences())
     expect(current, original + [["HIDKeyboardModifierMappingSrc": 0x700000039,
                                  "HIDKeyboardModifierMappingDst": 0x70000006d]])
@@ -150,8 +150,10 @@ func checkRestoration() throws {
         fatalError("A failed keyboard scan must not look like a successful update")
     } catch is Failure {}
     let restarted = Devices(defaults: defaults) {
-        defer { available = true }
-        return available ? [device] : nil
+        return {
+            defer { available = true }
+            return available ? [device] : nil
+        }
     }
     try restarted.restore()
     // #then
@@ -211,7 +213,7 @@ func checkHyperConflicts() throws {
     let first = Devices.Device(id: 1, read: { current }, write: { current = $0; writes += 1; return true })
     let extra = Devices.Device(id: 2, read: { second }, write: { second = $0; return true })
     func makeMonitor() -> Monitor {
-        let monitor = Monitor(devices: Devices(defaults: defaults) { [first, extra] })
+        let monitor = Monitor(devices: Devices(defaults: defaults) { { [first, extra] } })
         monitor.preferences.left = "English"
         monitor.preferences.right = "Cyrillic"
         return monitor
@@ -353,3 +355,84 @@ func checkSearchLayout() {
 }
 checkSearchLayout()
 print("Command-Space recovery scenarios passed")
+
+func checkKeyboardReconnect() throws {
+    let suite = "KeyletReconnect." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let src = "HIDKeyboardModifierMappingSrc"
+    let dst = "HIDKeyboardModifierMappingDst"
+    let hyper: Devices.Map = [[src: 0x700000039, dst: 0x70000006d]]
+    let original: Devices.Map = [[src: 0x700000004, dst: 0x700000005]]
+    var builtIn: Devices.Map = []
+    var external = original
+    let laptop = Devices.Device(id: 1, read: { builtIn }, write: { builtIn = $0; return true })
+    func bluetooth(_ id: UInt64) -> Devices.Device {
+        Devices.Device(id: id, read: { external }, write: { external = $0; return true })
+    }
+    var connected = [laptop]
+    let devices = Devices(defaults: defaults) {
+        let snapshot = connected
+        return { snapshot }
+    }
+    try devices.update(Preferences())
+    expect(builtIn, hyper)
+    connected.append(bluetooth(2))
+    try devices.update(Preferences())
+    expect(external, original + hyper)
+    expect(builtIn, hyper)
+
+    connected = [laptop]
+    try devices.update(Preferences())
+    external = original
+    connected.append(bluetooth(3))
+    try devices.update(Preferences())
+    expect(external, original + hyper)
+    expect(builtIn, hyper)
+
+    connected = [laptop, bluetooth(4)]
+    try devices.update(Preferences())
+    expect(devices.hyperConflict, true)
+    expect(external, original + hyper)
+    expect(builtIn, [])
+    external = original
+    try devices.update(Preferences())
+    expect(devices.hyperConflict, false)
+    expect(external, original + hyper)
+    expect(builtIn, hyper)
+    try devices.restore()
+    expect(external, original)
+    expect(builtIn, [])
+}
+try checkKeyboardReconnect()
+print("Keyboard reconnect scenarios passed")
+
+func checkDisconnectDuringWrite() throws {
+    let suite = "KeyletDisconnect." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var builtIn: Devices.Map = []
+    let laptop = Devices.Device(id: 1, read: { builtIn }, write: { builtIn = $0; return true })
+    var connected = [laptop]
+    let devices = Devices(defaults: defaults) {
+        let snapshot = connected
+        return { snapshot }
+    }
+    connected.append(Devices.Device(id: 2, read: { [] }, write: { _ in
+        connected = [laptop]
+        return false
+    }))
+    do { try devices.update(Preferences()) }
+    catch { print("Disconnect interrupted Hyper:", error.localizedDescription); exit(1) }
+    expect(builtIn, [["HIDKeyboardModifierMappingSrc": 0x700000039,
+                      "HIDKeyboardModifierMappingDst": 0x70000006d]])
+    connected.append(Devices.Device(id: 3, read: { [] }, write: { _ in false }))
+    do {
+        try devices.update(Preferences())
+        fatalError("A failed write to a connected keyboard must still be reported")
+    } catch is Failure {}
+    try devices.restore()
+    expect(builtIn, [])
+}
+try checkDisconnectDuringWrite()
+print("Disconnect during write scenarios passed")

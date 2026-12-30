@@ -39,7 +39,8 @@ final class Devices {
         let write: (Map) -> Bool
     }
 
-    private let enumerate: () -> [Device]?
+    typealias Reader = () -> [Device]?
+    private let makeReader: () -> Reader
     private let defaults: UserDefaults
     private let src = "HIDKeyboardModifierMappingSrc"
     private let dst = "HIDKeyboardModifierMappingDst"
@@ -53,9 +54,9 @@ final class Devices {
     // A force quit leaves mappings on the keyboard until it disconnects.
     private var saved: [UInt64: Snapshot]
 
-    init(defaults: UserDefaults = .standard, enumerate: (() -> [Device]?)? = nil) {
+    init(defaults: UserDefaults = .standard, makeReader: @escaping () -> Reader = Devices.systemReader) {
         self.defaults = defaults
-        self.enumerate = enumerate ?? Self.systemReader()
+        self.makeReader = makeReader
         saved = defaults.data(forKey: "keyboards")
             .flatMap { try? JSONDecoder().decode([UInt64: Snapshot].self, from: $0) } ?? [:]
     }
@@ -66,7 +67,7 @@ final class Devices {
         defaults.set(try? JSONEncoder().encode(saved), forKey: "keyboards")
     }
 
-    private static func systemReader() -> () -> [Device]? {
+    private static func systemReader() -> Reader {
         let client = IOHIDEventSystemClientCreateSimpleClient(nil)
         let key = "UserKeyMapping" as CFString
         return {
@@ -86,10 +87,20 @@ final class Devices {
         }
     }
 
+    private func withKeyboards<T>(_ body: ([Device]) throws -> T) throws -> T {
+        // Keep the HID client alive for this scan only. A later connection can have a new registry ID.
+        let read = makeReader()
+        return try withExtendedLifetime(read) {
+            guard let keyboards = read() else { throw Failure("Cannot read the keyboard list.") }
+            return try body(keyboards)
+        }
+    }
+
     func inspect() throws -> Int {
-        guard let services = enumerate() else { throw Failure("Cannot read the keyboard list.") }
-        for device in services { _ = try device.read() }
-        return services.count
+        try withKeyboards { keyboards in
+            for device in keyboards { _ = try device.read() }
+            return keyboards.count
+        }
     }
 
     func restore() throws {
@@ -104,7 +115,10 @@ final class Devices {
     private(set) var hyperConflict = false
 
     func update(_ prefs: Preferences?) throws {
-        guard let keyboards = enumerate() else { throw Failure("Cannot read the keyboard list.") }
+        try withKeyboards { try update($0, prefs: prefs) }
+    }
+
+    private func update(_ keyboards: [Device], prefs: Preferences?) throws {
         var failure: Error?
         var mappings: [(device: Device, current: Map, original: Map)] = []
         let connected = Set(keyboards.map(\.id))
@@ -139,6 +153,11 @@ final class Devices {
                         continue
                     }
                     guard device.write(target) else {
+                        let stillConnected = try withKeyboards { $0.contains { $0.id == device.id } }
+                        if !stillConnected {
+                            remember(nil, for: device.id)
+                            continue
+                        }
                         throw Failure("macOS denied keyboard mapping. Check Input Monitoring and Accessibility.")
                     }
                 }
