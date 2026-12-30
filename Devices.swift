@@ -45,8 +45,6 @@ final class Devices {
     private let dst = "HIDKeyboardModifierMappingDst"
     private let caps: UInt64 = 0x700000039
     private let f18: UInt64 = 0x70000006d
-    private let grave: UInt64 = 0x700000035
-    private let iso: UInt64 = 0x700000064
     private struct Snapshot: Codable, Equatable {
         let original: Map
         let applied: Map
@@ -96,28 +94,28 @@ final class Devices {
 
     func restore() throws {
         guard !saved.isEmpty else { return }
-        do { try update(nil, layout: "") }
+        do { try update(nil) }
         catch {
             // A transient HID failure during shutdown has no next timer tick.
-            try update(nil, layout: "")
+            try update(nil)
         }
     }
 
-    func update(_ prefs: Preferences?, layout: String) throws {
+    func update(_ prefs: Preferences?) throws {
         guard let keyboards = enumerate() else { throw Failure("Cannot read the keyboard list.") }
         var failure: Error?
         var connected = Set<UInt64>()
         for device in keyboards {
             connected.insert(device.id)
             do {
-                try configure(device, prefs: prefs, layout: layout)
+                try configure(device, prefs: prefs)
             } catch { failure = error }
         }
         for id in saved.keys where !connected.contains(id) { remember(nil, for: id) }
         if let failure { throw failure }
     }
 
-    private func configure(_ device: Device, prefs: Preferences?, layout: String) throws {
+    private func configure(_ device: Device, prefs: Preferences?) throws {
         let id = device.id
         let current = try device.read()
         if let previous = saved[id], current == previous.original {
@@ -129,22 +127,11 @@ final class Devices {
         }
         let original = saved[id]?.original ?? current
         var target = original
-        if let prefs {
-            if prefs.hyper {
-                guard !target.contains(where: { $0[src] == caps || $0[dst] == f18 }) else {
-                    throw Failure("Caps Lock or F18 is already remapped. Disable Hyper or remove the conflict.")
-                }
-                target.append([src: caps, dst: f18])
+        if prefs?.hyper == true {
+            guard !target.contains(where: { $0[src] == caps || $0[dst] == f18 }) else {
+                throw Failure("Caps Lock or F18 is already remapped. Disable Hyper or remove the conflict.")
             }
-            if prefs.swap {
-                target.removeAll { ($0[src] == grave && $0[dst] == iso) || ($0[src] == iso && $0[dst] == grave) }
-                if layout == Preferences.cyrillic {
-                    guard !target.contains(where: { $0[src] == grave || $0[src] == iso }) else {
-                        throw Failure("The ISO keys already have a mapping.")
-                    }
-                    target += [[src: grave, dst: iso], [src: iso, dst: grave]]
-                }
-            }
+            target.append([src: caps, dst: f18])
         }
         if target != current {
             guard device.write(target) else {

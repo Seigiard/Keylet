@@ -59,7 +59,7 @@ An empty or invalid entry restores the previous value.
 | Caps Lock with U, O, semicolon | Command-Up, Command-Down, Command-Right |
 | Double-tap right Shift within 150 ms | Toggle Caps Lock |
 
-The ISO key swap follows the Seigiard Cyrillic input source. Turn it off if you do not use that layout.
+The selected macOS keyboard layout controls the grave and section keys.
 Hyper reserves F18. Keylet temporarily maps Caps Lock to F18 to receive both press and release.
 It modifies keyboard events in the signed-in session. Secure input can prevent interception.
 Mouse gestures and per-app rules for remote desktops are outside this version.
